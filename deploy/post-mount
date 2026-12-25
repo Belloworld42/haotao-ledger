@@ -1,0 +1,3 @@
+#!/bin/sh
+/koolshare/bin/ks-mount-start.sh start $1
+/jffs/scripts/haotao-start.sh

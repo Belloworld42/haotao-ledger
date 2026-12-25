@@ -1,0 +1,13 @@
+# 生产业务数据(采购/库存/销售/出差/汇率缓存),含敏感交易明细,不纳入代码仓库
+data/*.json
+!data/config.example.json
+
+# macOS 元数据
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+
+# 运行日志与依赖
+*.log
+node_modules/

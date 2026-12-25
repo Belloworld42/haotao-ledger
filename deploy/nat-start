@@ -1,0 +1,18 @@
+#!/bin/sh
+/koolshare/bin/ks-nat-start.sh start_nat
+
+# 梅林每次重启会重建 NAT/filter 表,清掉 Tailscale 的 ts-* 链,
+# 导致子网路由(手机走 192.168.50.x)与 Health 报错。
+# 延迟等待 tailscaled 起来后,若 ts-postrouting 缺失则重启 tailscaled 恢复全部链。
+(
+  i=0
+  while [ $i -lt 12 ]; do
+    ps | grep -q '[t]ailscaled' && break
+    sleep 5; i=$((i+1))
+  done
+  sleep 20
+  if command -v iptables >/dev/null 2>&1 && ! iptables -t nat -S 2>/dev/null | grep -q 'ts-postrouting'; then
+    /opt/etc/init.d/S06tailscaled restart >/dev/null 2>&1
+    echo "[haotao] tailscale chains restored at $(date)" >> /tmp/haotao-start.log
+  fi
+) &

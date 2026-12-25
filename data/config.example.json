@@ -1,0 +1,122 @@
+{
+  "currencies": [
+    {
+      "code": "USD",
+      "name": "美元",
+      "rate": 7.15
+    },
+    {
+      "code": "EUR",
+      "name": "欧元",
+      "rate": 7.75
+    },
+    {
+      "code": "JPY",
+      "name": "日元",
+      "rate": 0.048
+    },
+    {
+      "code": "GBP",
+      "name": "英镑",
+      "rate": 9.1
+    },
+    {
+      "code": "HKD",
+      "name": "港币",
+      "rate": 0.92
+    },
+    {
+      "code": "AUD",
+      "name": "澳元",
+      "rate": 4.7
+    },
+    {
+      "code": "SGD",
+      "name": "新加坡元",
+      "rate": 5.35
+    },
+    {
+      "code": "KRW",
+      "name": "韩元",
+      "rate": 0.0052
+    },
+    {
+      "code": "CHF",
+      "name": "瑞士法郎",
+      "rate": 8.1
+    },
+    {
+      "code": "CAD",
+      "name": "加元",
+      "rate": 5.2
+    },
+    {
+      "code": "THB",
+      "name": "泰铢",
+      "rate": 0.21
+    },
+    {
+      "code": "NZD",
+      "name": "新西兰元",
+      "rate": 4.3
+    },
+    {
+      "code": "DKK",
+      "name": "丹麦克朗",
+      "rate": 1.04
+    },
+    {
+      "code": "SEK",
+      "name": "瑞典克朗",
+      "rate": 0.68
+    },
+    {
+      "code": "NOK",
+      "name": "挪威克朗",
+      "rate": 0.66
+    },
+    {
+      "code": "MYR",
+      "name": "马来西亚林吉特",
+      "rate": 1.55
+    },
+    {
+      "code": "VND",
+      "name": "越南盾",
+      "rate": 0.00029
+    },
+    {
+      "code": "TWD",
+      "name": "新台币",
+      "rate": 0.22
+    },
+    {
+      "code": "MOP",
+      "name": "澳门元",
+      "rate": 0.89
+    },
+    {
+      "code": "CNY",
+      "name": "人民币",
+      "rate": 1
+    }
+  ],
+  "platforms": [
+    "闲鱼",
+    "转转",
+    "得物",
+    "小红书",
+    "朋友圈",
+    "其他"
+  ],
+  "categories": [
+    "包袋",
+    "服饰",
+    "鞋履",
+    "美妆护肤",
+    "电子产品",
+    "手表珠宝",
+    "母婴",
+    "其他"
+  ]
+}
