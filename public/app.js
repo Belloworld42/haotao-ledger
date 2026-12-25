@@ -602,8 +602,6 @@ async function saveTrip() {
 // ─────────── 表单:销售单 ───────────
 function saleFormHTML(s) {
   const platOpts = (S.config.platforms||[]).map(c=>`<option value="${esc(c)}" ${s?.platform===c?'selected':''}>${esc(c)}</option>`).join('');
-  const avail = S.inventory.filter(v=>v.status==='available' || (s?.items||[]).some(si=>si.inventoryId===v.id));
-  const opts = avail.map(v=>`<option value="${v.id}" data-cost="${v.unitCost}" data-name="${esc(v.name)}">${esc(v.name)} · 第${v.unitIndex}件 · 成本${fmt(v.unitCost)}</option>`).join('');
   return `<div class="form-section"><div class="form-section-title"><span class="sec-num">1</span>订单信息</div><div class="field-grid">
     <div class="field"><label>订单号</label><input id="s_orderNo" value="${esc(s?.orderNo||'')}" placeholder="如:闲鱼订单号"></div>
     <div class="field"><label>销售日期</label><input type="date" id="s_date" value="${esc(s?.date||today())}"></div>
@@ -612,23 +610,64 @@ function saleFormHTML(s) {
     <div class="field"><label>平台费用/运费(¥)</label><input type="number" step="any" id="s_shippingFee" value="${s?.shippingFee??0}" placeholder="整单费用,按售价分摊"></div>
   </div></div>
   <div class="form-section"><div class="form-section-title" style="justify-content:space-between"><span><span class="sec-num">2</span>销售明细(一单多件)</span><button type="button" class="btn btn-ghost btn-sm" id="addSaleLineBtn">+ 添加一件</button></div>
-    <div class="line-table-wrap"><div class="line-head sale"><span>选择库存商品</span><span>售价(¥)</span><span>成本</span><span>本件利润</span><span></span></div><div id="saleLineRows"></div></div>
+    <div class="line-table-wrap"><div class="line-head sale"><span>选择库存商品(输入搜索)</span><span>售价(¥)</span><span>成本</span><span>本件利润</span><span></span></div><div id="saleLineRows"></div></div>
+    <div class="hint" style="margin-top:6px">输入商品名称、货号、品牌、颜色或尺码即可搜索匹配,从下拉结果中选择</div>
   </div>
-  <div class="form-section" style="margin-bottom:0"><div class="form-section-title"><span class="sec-num">3</span>备注</div><div class="field"><textarea id="s_note" placeholder="订单备注">${esc(s?.note||'')}</textarea></div></div>
-  <template id="saleOptTpl">${opts}</template>`;
+  <div class="form-section" style="margin-bottom:0"><div class="form-section-title"><span class="sec-num">3</span>备注</div><div class="field"><textarea id="s_note" placeholder="订单备注">${esc(s?.note||'')}</textarea></div></div>`;
+}
+function saleAvailItems(){
+  const inUse = new Set((S.formSaleLines||[]).map(l=>l.inventoryId).filter(Boolean));
+  return S.inventory.filter(v=>v.status==='available' || inUse.has(v.id));
+}
+function invLabel(v){
+  const parts=[v.name||'未命名商品'];
+  if(v.itemNo) parts.push('货号'+v.itemNo);
+  parts.push('第'+(v.unitIndex||1)+'件');
+  if(v.color) parts.push(v.color);
+  if(v.size) parts.push(v.size);
+  parts.push('成本'+fmt(v.unitCost));
+  return parts.join(' · ');
+}
+function invSearchText(v){
+  return [v.name,v.itemNo,v.brand,v.category,v.color,v.size,v.gender].filter(Boolean).join(' ').toLowerCase();
+}
+function renderPickList(idx){
+  const inp=$(`[data-pick="${idx}"]`), box=$(`[data-picklist="${idx}"]`);
+  if(!inp||!box) return;
+  const curId=$(`[data-idx="${idx}"] [data-sf="inventoryId"]`)?.value||'';
+  const sel=S.inventory.find(x=>x.id===curId);
+  let q=inp.value.trim().toLowerCase();
+  if(sel && q===invLabel(sel).toLowerCase()) q='';
+  const list=saleAvailItems().filter(v=>!q||invSearchText(v).includes(q)).slice(0,40);
+  box.innerHTML=list.length
+    ? list.map(v=>`<button type="button" class="combo-item pick-item" data-pickidx="${idx}" data-pickid="${esc(v.id)}"><span>${esc(v.name||'未命名商品')}</span><small>${esc([v.itemNo?('货号'+v.itemNo):null,v.color,v.size,'成本'+fmt(v.unitCost)].filter(Boolean).join(' · '))}</small></button>`).join('')
+    : '<div class="combo-empty">无匹配商品,换个关键词试试</div>';
+  box.classList.add('show');
+}
+function pickInv(idx,id){
+  readSaleLines();
+  S.formSaleLines[idx].inventoryId=id;
+  const v=S.inventory.find(x=>x.id===id);
+  const inp=$(`[data-pick="${idx}"]`); if(inp&&v) inp.value=invLabel(v);
+  const hidden=$(`[data-idx="${idx}"] [data-sf="inventoryId"]`); if(hidden) hidden.value=id;
+  const box=$(`[data-picklist="${idx}"]`); if(box) box.classList.remove('show');
+  calcSalePreview();
 }
 function renderSaleLines() {
   const box = $('#saleLineRows'); if(!box) return;
-  const tpl = $('#saleOptTpl');
-  const optionsHTML = tpl ? tpl.innerHTML : '';
-  box.innerHTML = S.formSaleLines.map((l,i)=>`<div class="line-row sale" data-idx="${i}">
-    <select data-sf="inventoryId"><option value="">选择商品</option>${optionsHTML}</select>
+  box.innerHTML = S.formSaleLines.map((l,i)=>{
+    const v=S.inventory.find(x=>x.id===l.inventoryId);
+    return `<div class="line-row sale" data-idx="${i}">
+    <div class="pick-wrap">
+      <input type="text" class="pick-input" data-pick="${i}" value="${v?esc(invLabel(v)):''}" placeholder="搜索商品/货号/品牌..." autocomplete="off">
+      <input type="hidden" data-sf="inventoryId" value="${l.inventoryId||''}">
+      <div class="combo-list pick-list" data-picklist="${i}"></div>
+    </div>
     <input type="number" step="any" data-sf="salePrice" value="${l.salePrice??''}" placeholder="售价">
     <div class="line-cost" id="sCost${i}">—</div>
     <div class="line-profit" id="sProfit${i}">—</div>
     <button type="button" class="mini-btn danger" data-delsale="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
-  </div>`).join('');
-  S.formSaleLines.forEach((l,i)=>{ const sel=$(`[data-idx="${i}"] [data-sf="inventoryId"]`); if(sel) sel.value=l.inventoryId||''; });
+  </div>`;}).join('');
   calcSalePreview();
 }
 function readSaleLines() {
@@ -808,9 +847,27 @@ function openSale(s,preselectId){
   S.formSaleLines=s?s.items.map(i=>Object.assign({},i)):(preselectId?[{inventoryId:preselectId,salePrice:''}]:[{inventoryId:'',salePrice:''}]);
   renderSaleLines();
   $('#addSaleLineBtn').onclick=()=>{readSaleLines();S.formSaleLines.push({inventoryId:'',salePrice:''});renderSaleLines();};
-  $('#saleLineRows').addEventListener('click',e=>{const b=e.target.closest('[data-delsale]');if(!b)return;readSaleLines();S.formSaleLines.splice(Number(b.dataset.delsale),1);if(!S.formSaleLines.length)S.formSaleLines.push({inventoryId:'',salePrice:''});renderSaleLines();});
-  $('#saleLineRows').addEventListener('input',calcSalePreview);
-  $('#saleLineRows').addEventListener('change',calcSalePreview);
+  const rows=$('#saleLineRows');
+  rows.addEventListener('click',e=>{
+    const del=e.target.closest('[data-delsale]');
+    if(del){readSaleLines();S.formSaleLines.splice(Number(del.dataset.delsale),1);if(!S.formSaleLines.length)S.formSaleLines.push({inventoryId:'',salePrice:''});renderSaleLines();return;}
+    const it=e.target.closest('.pick-item');
+    if(it){e.preventDefault();pickInv(Number(it.dataset.pickidx),it.dataset.pickid);}
+  });
+  rows.addEventListener('mousedown',e=>{const it=e.target.closest('.pick-item');if(it)e.preventDefault();});
+  rows.addEventListener('focusin',e=>{const inp=e.target.closest('.pick-input');if(inp)renderPickList(Number(inp.dataset.pick));});
+  rows.addEventListener('input',e=>{
+    const inp=e.target.closest('.pick-input');
+    if(inp){
+      const idx=Number(inp.dataset.pick);
+      const curId=$(`[data-idx="${idx}"] [data-sf="inventoryId"]`)?.value||'';
+      if(curId){const sel=S.inventory.find(x=>x.id===curId);if(sel&&inp.value.trim().toLowerCase()!==invLabel(sel).toLowerCase()){S.formSaleLines[idx].inventoryId='';const h=$(`[data-idx="${idx}"] [data-sf="inventoryId"]`);if(h)h.value='';calcSalePreview();}}
+      renderPickList(idx);return;
+    }
+    calcSalePreview();
+  });
+  rows.addEventListener('change',calcSalePreview);
+  rows.addEventListener('focusout',e=>{const inp=e.target.closest('.pick-input');if(inp){const idx=Number(inp.dataset.pick);setTimeout(()=>{const box=$(`[data-picklist="${idx}"]`);if(box)box.classList.remove('show');},250);}});
   $('#s_shippingFee').addEventListener('input',calcSalePreview);
   $('#drawer').classList.add('open');$('#overlay').classList.add('show');
 }

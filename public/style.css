@@ -322,7 +322,7 @@ tbody tr:hover{background:#fafcfb}
   .purchase-grid{grid-template-columns:1fr}
   .line-head{display:none}
   .line-row,.line-row.sale{grid-template-columns:1fr 1fr;gap:6px;background:#fff;padding:10px;border-bottom:1px solid var(--border)}
-  .line-row input[data-lf="name"],.line-row select[data-sf="inventoryId"]{grid-column:1/-1}
+  .line-row input[data-lf="name"],.line-row .pick-wrap{grid-column:1/-1}
   .line-cost,.line-profit{text-align:left}
   .drawer-wide{width:100%}
   .pcard-head{flex-direction:column}
@@ -338,6 +338,14 @@ tbody tr:hover{background:#fafcfb}
 .combo-item span{font-weight:650;color:var(--text)}
 .combo-item small{color:var(--muted);font-size:10px;white-space:nowrap}
 .combo-empty{padding:10px;font-size:11px;color:var(--muted)}
+/* ── 销售单商品搜索选择 ── */
+.pick-wrap{position:relative;min-width:0}
+.pick-input{cursor:text}
+.pick-list{top:calc(100% + 3px);max-height:260px;z-index:30}
+.pick-list .combo-item{gap:6px}
+.pick-list .combo-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-width:0}
+.pick-list .combo-item small{flex:0 0 auto}
+.pick-list .combo-item small b{color:var(--teal)}
 .field input:disabled{background:var(--bg);color:var(--muted);opacity:.8}
 
 /* ── 库存合并显示 ── */
