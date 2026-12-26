@@ -70,3 +70,9 @@ SSH 连接:`ssh -i ~/.ssh/router_ax88u -p 222 Donotpanic@192.168.50.1`
 - 分支:`main`;已有标签:`v3.3.0`(生产基线)、`v3.4.0`(销售搜索 + Tailscale 自愈)
 - GitHub 连接器的 REST 集成令牌无权访问此私有仓库,推送请使用已配置的 SSH 密钥(`~/.ssh/id_ed25519`),核验以 `git ls-remote` 为准。
 - 访问地址:家庭 `http://192.168.50.1:3789`,外网(Tailscale)`http://100.88.144.104:3789`。
+
+## 8. 专项项目组
+
+- 组织与协作机制见 `team/TEAM.md`;角色卡见 `team/roles/{lead,product,design,dev,qa,ops}.md`;任务卡模板 `team/templates/task.md`;评审记录 `team/reviews/`。
+- 主管(主会话)按角色卡拉子代理分派任务,子代理默认**只读分析**,改动由主管授权并统一提交推送。
+- 财报口径、数据边界、路由器脚本同步等红线仍以本文件第 1-6 节为准;项目组约定不得与本文件冲突。
