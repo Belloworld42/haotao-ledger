@@ -156,12 +156,6 @@ function migrateLegacy() {
   saveAll();
   console.log('[迁移] 完成');
 }
-function saveAll() {
-  writeJSON(PURCHASES_FILE, purchases);
-  writeJSON(INVENTORY_FILE, inventory);
-  writeJSON(SALES_FILE, sales);
-  writeJSON(TRIPS_FILE, trips);
-}
 
 /**
  * 差旅成本分摊重算(按件数平均)。

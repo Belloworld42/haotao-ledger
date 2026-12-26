@@ -67,7 +67,7 @@ SSH 连接:`ssh -i ~/.ssh/router_ax88u -p 222 Donotpanic@192.168.50.1`
 ## 7. 仓库信息
 
 - 远端:`git@github.com:Belloworld42/haotao-ledger.git`(私有)
-- 分支:`main`;已有标签:`v3.3.0`(生产基线)、`v3.4.0`(销售搜索 + Tailscale 自愈)
+- 分支:`main`;已有标签:`v3.3.0`(生产基线)、`v3.4.0`(销售搜索 + Tailscale 自愈)、`v3.5.0`/`v3.5.1`(稳定性修复)
 - GitHub 连接器的 REST 集成令牌无权访问此私有仓库,推送请使用已配置的 SSH 密钥(`~/.ssh/id_ed25519`),核验以 `git ls-remote` 为准。
 - 访问地址:家庭 `http://192.168.50.1:3789`,外网(Tailscale)`http://100.88.144.104:3789`。
 
