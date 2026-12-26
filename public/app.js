@@ -432,22 +432,25 @@ function purchaseFormHTML(p) {
 }
 function renderPurchaseLines() {
   const box = $('#lineRows'); if(!box) return;
-  const catOpts = (S.config.categories||[]).map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
-  box.innerHTML = S.formLines.map((l,i)=>`<div class="line-row spec" data-idx="${i}">
-    <input data-lf="name" value="${esc(l.name||'')}" placeholder="商品名称">
-    <input data-lf="itemNo" value="${esc(l.itemNo||'')}" placeholder="货号">
-    <input data-lf="brand" value="${esc(l.brand||'')}" placeholder="品牌">
-    <select data-lf="category"><option value="">分类</option>${catOpts}</select>
-    <input type="number" step="any" data-lf="unitPrice" value="${l.unitPrice??''}" placeholder="单价">
-    <input type="number" data-lf="quantity" value="${l.quantity??1}" placeholder="数量">
-    <select data-lf="gender"><option value="">—</option><option value="男" ${l.gender==='男'?'selected':''}>男</option><option value="女" ${l.gender==='女'?'selected':''}>女</option><option value="m" ${l.gender==='m'?'selected':''}>m</option><option value="w" ${l.gender==='w'?'selected':''}>w</option><option value="中性" ${l.gender==='中性'?'selected':''}>中性</option>${l.gender&&!['男','女','m','w','M','W','中性'].includes(l.gender)?`<option value="${esc(l.gender)}" selected>${esc(l.gender)}</option>`:''}</select>
-    <input data-lf="color" value="${esc(l.color||'')}" placeholder="颜色">
-    <input data-lf="size" value="${esc(l.size||'')}" placeholder="尺码">
+  const cats = S.config.categories||[];
+  const cell = (label, inner) => `<div class="lf-cell"><span class="lf-label">${label}</span>${inner}</div>`;
+  box.innerHTML = S.formLines.map((l,i)=>{
+    const catList = l.category && !cats.includes(l.category) ? [l.category,...cats] : cats;
+    const catOpts = catList.map(c=>`<option value="${esc(c)}" ${l.category===c?'selected':''}>${esc(c)}</option>`).join('');
+    return `<div class="line-row spec" data-idx="${i}">
+    ${cell('商品名称',`<input data-lf="name" value="${esc(l.name||'')}" placeholder="商品名称">`)}
+    ${cell('货号',`<input data-lf="itemNo" value="${esc(l.itemNo||'')}" placeholder="货号">`)}
+    ${cell('品牌',`<input data-lf="brand" value="${esc(l.brand||'')}" placeholder="品牌">`)}
+    ${cell('分类',`<select data-lf="category"><option value="">分类</option>${catOpts}</select>`)}
+    ${cell('单价',`<input type="number" step="any" data-lf="unitPrice" value="${l.unitPrice??''}" placeholder="单价">`)}
+    ${cell('数量',`<input type="number" data-lf="quantity" value="${l.quantity??1}" placeholder="数量">`)}
+    ${cell('性别',`<select data-lf="gender"><option value="">—</option><option value="男" ${l.gender==='男'?'selected':''}>男</option><option value="女" ${l.gender==='女'?'selected':''}>女</option><option value="m" ${l.gender==='m'?'selected':''}>m</option><option value="w" ${l.gender==='w'?'selected':''}>w</option><option value="中性" ${l.gender==='中性'?'selected':''}>中性</option>${l.gender&&!['男','女','m','w','M','W','中性'].includes(l.gender)?`<option value="${esc(l.gender)}" selected>${esc(l.gender)}</option>`:''}</select>`)}
+    ${cell('颜色',`<input data-lf="color" value="${esc(l.color||'')}" placeholder="颜色">`)}
+    ${cell('尺码',`<input data-lf="size" value="${esc(l.size||'')}" placeholder="尺码">`)}
     <div class="line-cost" id="lineCost${i}">—</div>
     <button type="button" class="mini-btn danger" data-delline="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
-  </div>`).join('');
-  // 恢复分类选中
-  S.formLines.forEach((l,i)=>{ const sel=$(`[data-idx="${i}"] [data-lf="category"]`); if(sel) sel.value=l.category||''; });
+  </div>`;
+  }).join('');
   calcPurchasePreview();
 }
 function readPurchaseLines() {
@@ -827,6 +830,8 @@ async function savePurchase(){
   readPurchaseLines();
   if(!$('#p_store').value.trim()){toast('请填写购买渠道');$('#p_store').focus();return;}
   if(!S.formLines.some(l=>l.name?.trim())){toast('请至少填写一个商品名称');return;}
+  if(!isFinite(Number($('#p_exchangeRate').value))||Number($('#p_exchangeRate').value)<=0){toast('请填写有效的购买币种汇率');$('#p_exchangeRate').focus();return;}
+  if(!isFinite(Number($('#p_discount').value))||Number($('#p_discount').value)<=0||Number($('#p_discount').value)>100){toast('折扣需在 1-100 之间');$('#p_discount').focus();return;}
   const lines=S.formLines.filter(l=>l.name?.trim()).map(l=>({id:l.id,name:l.name.trim(),itemNo:(l.itemNo||'').trim(),brand:(l.brand||'').trim(),category:l.category||'',unitPrice:l.unitPrice,quantity:l.quantity,gender:(l.gender||'').trim(),color:(l.color||'').trim(),size:(l.size||'').trim()}));
   const body={date:$('#p_date').value,tripId:$('#p_trip')?.value||null,country:$('#p_country').value.trim(),store:$('#p_store').value.trim(),currency:$('#p_currency').value,
     exchangeRate:$('#p_exchangeRate').value,discount:$('#p_discount').value,
@@ -887,9 +892,14 @@ async function saveSale(){
 function openInventoryEdit(v){
   S.drawerType='inventory';S.editingId=v.id;
   $('#drawerTitle').textContent='编辑库存件';
-  const catOpts=(S.config.categories||[]).map(c=>`<option value="${esc(c)}" ${v.category===c?'selected':''}>${esc(c)}</option>`).join('');
+  const cats=S.config.categories||[];
+  const catList=v.category&&!cats.includes(v.category)?[v.category,...cats]:cats;
+  const catOpts=catList.map(c=>`<option value="${esc(c)}" ${v.category===c?'selected':''}>${esc(c)}</option>`).join('');
   const gOpts=['男','女','m','w','M','W','中性'];
   const gSel=v.gender&&!gOpts.includes(v.gender)?[v.gender]:gOpts;
+  // 表单里显示基础成本(不含差旅分摊),避免仅改名称时把差旅费重复写进基础成本
+  const baseCost=v.baseCost!=null?v.baseCost:v.unitCost;
+  const tripShare=num(v.tripShare||0);
   $('#itemForm').innerHTML=`<div class="form-section"><div class="form-section-title"><span class="sec-num">1</span>单件信息</div><div class="field-grid">
     <div class="field full"><label>商品名称</label><input id="i_name" value="${esc(v.name)}"></div>
     <div class="field"><label>品牌</label><input id="i_brand" value="${esc(v.brand||'')}"></div>
@@ -898,15 +908,19 @@ function openInventoryEdit(v){
     <div class="field"><label>性别</label><select id="i_gender"><option value="">—</option>${gSel.map(g=>`<option value="${esc(g)}" ${v.gender===g?'selected':''}>${esc(g)}</option>`).join('')}</select></div>
     <div class="field"><label>颜色</label><input id="i_color" value="${esc(v.color||'')}" placeholder="如 动力白/DYWH"></div>
     <div class="field"><label>尺码</label><input id="i_size" value="${esc(v.size||'')}" placeholder="如 M / L12-14"></div>
-    <div class="field full"><label>单件成本(¥)</label><input type="number" step="any" id="i_unitCost" value="${v.unitCost}"><div class="hint">手动修改后,重新编辑采购单也不会覆盖此值</div></div>
+    <div class="field full"><label>基础成本(¥)</label><input type="number" step="any" id="i_unitCost" value="${baseCost}"><div class="hint">${tripShare?`另含差旅分摊 ${fmt(tripShare)},当前单件总成本 ${fmt(v.unitCost)};`:''}仅改动此项才会覆盖基础成本,手动修改后重新编辑采购单也不会覆盖此值</div></div>
   </div></div><p style="font-size:12px;color:var(--muted)">来源:${esc(v.store||'—')} · 购买于 ${esc(v.purchasedAt||'—')} · 第${v.unitIndex}件</p>`;
   $('#drawer').classList.add('open');$('#overlay').classList.add('show');
 }
 async function saveInventory(){
+  const cur=S.inventory.find(x=>x.id===S.editingId);
   const body={name:$('#i_name').value.trim(),brand:$('#i_brand').value.trim(),category:$('#i_category').value,
-    itemNo:$('#i_itemNo')?.value.trim()||'',gender:$('#i_gender')?.value||'',color:$('#i_color')?.value.trim()||'',size:$('#i_size')?.value.trim()||'',
-    unitCost:$('#i_unitCost').value};
+    itemNo:$('#i_itemNo')?.value.trim()||'',gender:$('#i_gender')?.value||'',color:$('#i_color')?.value.trim()||'',size:$('#i_size')?.value.trim()||''};
   if(!body.name){toast('请填写商品名称');return;}
+  const costRaw=$('#i_unitCost').value;
+  if(costRaw===''||!isFinite(Number(costRaw))||Number(costRaw)<0){toast('基础成本必须是非负数字');return;}
+  // 只有显式改动基础成本才提交 unitCost,避免普通编辑重复叠加差旅分摊
+  if(cur && Math.abs(Number(costRaw)-Number(cur.baseCost!=null?cur.baseCost:cur.unitCost))>0.0001) body.unitCost=costRaw;
   try{await api('/api/inventory/'+S.editingId,{method:'PUT',body:JSON.stringify(body)});toast('已保存');closeDrawer();await loadData();}catch(e){}
 }
 function closeDrawer(){$('#drawer').classList.remove('open');if(!$('#modal').classList.contains('show'))$('#overlay').classList.remove('show');}
@@ -946,7 +960,7 @@ function bindViewEvents(){
   const csf=$('#clearSpecFilter');if(csf)csf.onclick=()=>{S.sizeFilter='';S.genderFilter='';render();};
   $$('[data-action="save-rates"]').forEach(b=>b.onclick=async()=>{const currencies=(S.config.currencies||[]).map(c=>Object.assign({},c,{rate:num($(`[data-rate="${c.code}"]`)?.value)}));try{const d=await api('/api/config',{method:'PUT',body:JSON.stringify({currencies})});S.config=d.config;toast('汇率已保存');render();}catch(e){}});
   $$('[data-action="export"]').forEach(b=>b.onclick=()=>{window.location.href='/api/export';toast('备份已开始下载');});
-  $$('[data-action="import"]').forEach(b=>b.onclick=()=>{const mode=b.dataset.mode;const f=$('#importFile');f.onchange=()=>{const file=f.files[0];if(!file)return;const reader=new FileReader();reader.onload=ev=>{try{const payload=JSON.parse(ev.target.result);openModal('确认导入',`<p style="color:var(--muted);line-height:1.6;margin:0">将导入数据(${mode==='replace'?'覆盖模式:替换全部数据':'合并模式:保留现有数据'})。确定继续?</p>`,async()=>{try{await api('/api/import',{method:'POST',body:JSON.stringify({purchases:payload.purchases,inventory:payload.inventory,sales:payload.sales,items:payload.items,config:payload.config,mode})});toast('导入成功');await loadData();}catch(e){}},'确认导入');}catch(e){toast('文件格式错误');}};reader.readAsText(file);f.value='';};f.click();});
+  $$('[data-action="import"]').forEach(b=>b.onclick=()=>{const mode=b.dataset.mode;const f=$('#importFile');f.onchange=()=>{const file=f.files[0];if(!file)return;const reader=new FileReader();reader.onload=ev=>{try{const payload=JSON.parse(ev.target.result);openModal('确认导入',`<p style="color:var(--muted);line-height:1.6;margin:0">将导入数据(${mode==='replace'?'覆盖模式:替换全部数据':'合并模式:保留现有数据'})。确定继续?</p>`,async()=>{try{await api('/api/import',{method:'POST',body:JSON.stringify({purchases:payload.purchases,inventory:payload.inventory,sales:payload.sales,trips:payload.trips,items:payload.items,config:payload.config,mode})});toast('导入成功');await loadData();}catch(e){}},'确认导入');}catch(e){toast('文件格式错误');}};reader.readAsText(file);f.value='';};f.click();});
 }
 
 // ─────────── 全局事件 ───────────

@@ -25,9 +25,30 @@ const PORT = Number(process.env.PORT) || 3789;
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 if (!fs.existsSync(PUBLIC_DIR)) fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 
-function readJSON(file, fallback) {
-  try { if (!fs.existsSync(file)) return fallback; return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { console.error('[读取失败]', file, e.message); return fallback; }
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+function bad(message) { return new HttpError(400, message); }
+function isNum(v) { return v !== '' && v !== null && v !== undefined && typeof v !== 'boolean' && Number.isFinite(Number(v)); }
+function parseNum(v, label, opts = {}) {
+  if (!isNum(v)) throw bad(`${label}必须是有效数字`);
+  const n = Number(v);
+  if (opts.min !== undefined && n < opts.min) throw bad(`${label}不能小于 ${opts.min}`);
+  if (opts.max !== undefined && n > opts.max) throw bad(`${label}不能大于 ${opts.max}`);
+  if (opts.int && !Number.isInteger(n)) throw bad(`${label}必须是整数`);
+  return n;
+}
+function readJSON(file, fallback, fatal = false) {
+  try {
+    if (!fs.existsSync(file)) return fallback;
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (Array.isArray(fallback) && !Array.isArray(data)) throw new Error('应为数组');
+    return data;
+  } catch (e) {
+    console.error('[读取失败]', file, e.message);
+    if (fatal) throw new Error(`数据文件损坏，已中止启动以防覆盖: ${file} (${e.message})`);
+    return fallback;
+  }
 }
 function writeJSON(file, data) {
   const tmp = file + '.tmp';
@@ -37,6 +58,38 @@ function writeJSON(file, data) {
 function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 function num(v) { const n = Number(v); return isFinite(n) ? n : 0; }
 function round2(n) { return Math.round(n * 100) / 100; }
+const CORE_FILES = () => [[PURCHASES_FILE, purchases], [INVENTORY_FILE, inventory], [SALES_FILE, sales], [TRIPS_FILE, trips]];
+/** 若上次写入中断留下半截文件，从 .bak 恢复；清理未完成的 .tmp */
+function recoverBackups() {
+  [PURCHASES_FILE, INVENTORY_FILE, SALES_FILE, TRIPS_FILE].forEach(f => {
+    if (fs.existsSync(f + '.tmp')) { try { fs.unlinkSync(f + '.tmp'); } catch (e) {} }
+    if (!fs.existsSync(f) && fs.existsSync(f + '.bak')) {
+      fs.copyFileSync(f + '.bak', f);
+      console.warn('[恢复] 从备份还原缺失数据文件:', f);
+    }
+  });
+}
+/** 先写齐全部临时文件再依次替换，并为每个文件保留上一版 .bak */
+function saveAll() {
+  const files = CORE_FILES();
+  files.forEach(([f, data]) => fs.writeFileSync(f + '.tmp', JSON.stringify(data, null, 2), 'utf8'));
+  files.forEach(([f]) => {
+    if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak');
+    fs.renameSync(f + '.tmp', f);
+  });
+}
+/** 导入/覆盖前的自动快照（仅保留最近 5 份，存于 data/backups） */
+function snapshotBeforeImport() {
+  const dir = path.join(DATA_DIR, 'backups');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const file = path.join(dir, `before-import-${stamp}.json`);
+  fs.writeFileSync(file, JSON.stringify({ app: '海淘利润账本', snapshotAt: new Date().toISOString(),
+    purchases, inventory, sales, trips, config }, null, 2), 'utf8');
+  const old = fs.readdirSync(dir).filter(n => n.startsWith('before-import-') && n.endsWith('.json')).sort();
+  while (old.length > 5) { try { fs.unlinkSync(path.join(dir, old.shift())); } catch (e) {} }
+  return file;
+}
 
 const DEFAULT_CONFIG = {
   currencies: [
@@ -53,14 +106,17 @@ const DEFAULT_CONFIG = {
     { code: 'CNY', name: '人民币', rate: 1 }
   ],
   platforms: ['闲鱼', '转转', '得物', '小红书', '朋友圈', '其他'],
-  categories: ['包袋', '服饰', '鞋履', '美妆护肤', '电子产品', '手表珠宝', '母婴', '其他']
+  // 含从尺码表导入的实际类别，保留原始名称不做归一化
+  categories: ['包袋', '服饰', '服装', '鞋履', 'shoe', '美妆护肤', '唇', '唇釉', '眼影',
+    '香水', 'mku', 'skc', '电子产品', '手表珠宝', '母婴', '其他']
 };
 
 // ─────────── 数据 ───────────
-let purchases = readJSON(PURCHASES_FILE, []);
-let inventory = readJSON(INVENTORY_FILE, []);
-let sales = readJSON(SALES_FILE, []);
-let trips = readJSON(TRIPS_FILE, []);
+recoverBackups();
+let purchases = readJSON(PURCHASES_FILE, [], true);
+let inventory = readJSON(INVENTORY_FILE, [], true);
+let sales = readJSON(SALES_FILE, [], true);
+let trips = readJSON(TRIPS_FILE, [], true);
 const savedConfig = readJSON(CONFIG_FILE, {});
 config = Object.assign({}, DEFAULT_CONFIG, savedConfig);
 // 币种按 code 合并:保留用户改过的备用汇率,同时补齐新增币种
@@ -384,16 +440,15 @@ function getTripStats() {
       if (!hit.length) return;
       const c = calcSale(s);
       // 只统计属于本次出差的那些明细
-      const share = c.totalSale > 0 ? 1 : 0;
       hit.forEach(si => {
         const v = inventory.find(x => x.id === si.inventoryId);
         salesAmt += num(si.salePrice);
         soldCost += num(v ? v.unitCost : si.unitCost);
         soldQty++;
       });
-      // 平台费按命中行的售价比例分摊
+      // 平台费按命中行的售价比例分摊（c.fee 为订单实收平台费/运费，销售单无 s.fee）
       const hitSale = hit.reduce((a, b) => a + num(b.salePrice), 0);
-      fees += (c.totalSale > 0 ? num(s.fee) * hitSale / c.totalSale : 0);
+      fees += (c.totalSale > 0 ? c.fee * hitSale / c.totalSale : 0);
     });
     const profit = round2(salesAmt - fees - soldCost);
     const invest = round2(vs.reduce((s, v) => s + num(v.unitCost), 0));
@@ -424,12 +479,13 @@ function getTripStats() {
     const c = calcSale(s);
     const hitSale = hit.reduce((a, b) => a + num(b.salePrice), 0);
     hit.forEach(si => { const v = inventory.find(x => x.id === si.inventoryId); lSales += num(si.salePrice); lCost += num(v ? v.unitCost : si.unitCost); lSold++; });
-    lFees += (c.totalSale > 0 ? num(s.fee) * hitSale / c.totalSale : 0);
+    lFees += (c.totalSale > 0 ? c.fee * hitSale / c.totalSale : 0);
   });
   const unassigned = {
     purchaseCount: loose.length, totalQty: looseVs.length, soldQty: lSold,
     invest: round2(looseVs.reduce((s, v) => s + num(v.unitCost), 0)),
-    sales: round2(lSales), profit: round2(lSales - lFees - lCost), expenseTotal: 0
+    sales: round2(lSales), fees: round2(lFees), soldCost: round2(lCost),
+    profit: round2(lSales - lFees - lCost), expenseTotal: 0
   };
   return { trips: byTrip, unassigned };
 }
@@ -441,10 +497,64 @@ function sendJSON(res, code, data) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let buf = '';
-    req.on('data', c => { buf += c; if (buf.length > 8 * 1024 * 1024) { reject(new Error('数据过大')); req.destroy(); } });
-    req.on('end', () => { try { resolve(buf ? JSON.parse(buf) : {}); } catch (e) { reject(new Error('JSON 格式错误')); } });
+    req.on('data', c => { buf += c; if (buf.length > 8 * 1024 * 1024) { reject(bad('数据过大')); req.destroy(); } });
+    req.on('end', () => {
+      try { const data = buf ? JSON.parse(buf) : {};
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return reject(bad('请求体必须是 JSON 对象'));
+        resolve(data);
+      } catch (e) { reject(bad('JSON 格式错误')); }
+    });
     req.on('error', reject);
   });
+}
+function checkArr(v, label, max = 5000) {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw bad(`${label}必须是数组`);
+  if (v.length > max) throw bad(`${label}条数超过上限 ${max}`);
+  return v;
+}
+function checkRecord(v, label) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad(`${label}必须是对象`);
+}
+function validatePurchaseBody(body) {
+  checkRecord(body, '采购单');
+  const items = checkArr(body.items, '商品明细', 500);
+  if (!items.length) throw bad('采购单至少需要一个商品明细');
+  items.forEach((l, i) => {
+    checkRecord(l, `第 ${i + 1} 行明细`);
+    if (typeof l.name !== 'string' || !l.name.trim()) throw bad(`第 ${i + 1} 行缺少商品名称`);
+    parseNum(l.unitPrice, `第 ${i + 1} 行单价`, { min: 0 });
+    parseNum(l.quantity, `第 ${i + 1} 行数量`, { min: 1, int: true });
+  });
+  if (body.discount !== undefined) parseNum(body.discount, '折扣', { min: 0.01, max: 100 });
+  if (body.exchangeRate !== undefined) parseNum(body.exchangeRate, '购买币种汇率', { min: 0.0000001 });
+  if (body.refundRate !== undefined) parseNum(body.refundRate, '退税币种汇率', { min: 0.0000001 });
+  if (body.taxRefund !== undefined) parseNum(body.taxRefund, '退税总额', { min: 0 });
+  if (body.shippingFee !== undefined) parseNum(body.shippingFee, '国际运费', { min: 0 });
+  if (body.otherCost !== undefined) parseNum(body.otherCost, '其他费用', { min: 0 });
+  return items;
+}
+function validateTripBody(body) {
+  checkRecord(body, '出差记录');
+  if (body.days !== undefined) parseNum(body.days, '出差天数', { min: 1, max: 3650, int: true });
+  checkArr(body.expenses, '差旅费用', 500).forEach((e, i) => {
+    checkRecord(e, `第 ${i + 1} 笔费用`);
+    parseNum(e.amount, `第 ${i + 1} 笔费用金额`, { min: 0 });
+    if (e.currency !== 'CNY' && e.rate !== undefined && e.rate !== '') parseNum(e.rate, `第 ${i + 1} 笔费用汇率`, { min: 0.0000001 });
+  });
+}
+function validateSaleBody(body) {
+  checkRecord(body, '销售订单');
+  if (body.shippingFee !== undefined) parseNum(body.shippingFee, '平台费用/运费', { min: 0 });
+  checkArr(body.items, '销售明细', 500).forEach((si, i) => {
+    checkRecord(si, `第 ${i + 1} 行销售明细`);
+    parseNum(si.salePrice, `第 ${i + 1} 行售价`, { min: 0 });
+  });
+}
+function validateImportBody(body) {
+  checkRecord(body, '备份数据');
+  ['purchases', 'inventory', 'sales', 'trips', 'items'].forEach(k => checkArr(body[k], k));
+  if (body.config !== undefined) checkRecord(body.config, 'config');
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -453,9 +563,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, 'http://localhost');
-  const pathname = decodeURIComponent(u.pathname);
   try {
+    const u = new URL(req.url, 'http://localhost');
+    const pathname = decodeURIComponent(u.pathname);
     // 全局状态
     if (pathname === '/api/state' && req.method === 'GET') {
       return sendJSON(res, 200, { ok: true,
@@ -469,6 +579,7 @@ const server = http.createServer(async (req, res) => {
     // ── 出差 ──
     if (pathname === '/api/trips' && req.method === 'POST') {
       const body = await readBody(req);
+      validateTripBody(body);
       const now = new Date().toISOString();
       const t = Object.assign({}, body, { id: genId(), createdAt: now, updatedAt: now,
         expenses: (body.expenses || []).map(e => Object.assign({}, e, { id: e.id || genId() })) });
@@ -478,9 +589,10 @@ const server = http.createServer(async (req, res) => {
     }
     const tm = pathname.match(/^\/api\/trips\/([^/]+)$/);
     if (tm && req.method === 'PUT') {
+      const body = await readBody(req);
+      validateTripBody(body);
       const idx = trips.findIndex(t => t.id === tm[1]);
       if (idx < 0) return sendJSON(res, 404, { ok: false, error: '未找到出差记录' });
-      const body = await readBody(req);
       trips[idx] = Object.assign({}, trips[idx], body, { id: tm[1], updatedAt: new Date().toISOString(),
         expenses: (body.expenses || trips[idx].expenses || []).map(e => Object.assign({}, e, { id: e.id || genId() })) });
       recalcTripShares(); saveAll();
@@ -499,10 +611,10 @@ const server = http.createServer(async (req, res) => {
     // ── 采购单 ──
     if (pathname === '/api/purchases' && req.method === 'POST') {
       const body = await readBody(req);
+      validatePurchaseBody(body);
       const now = new Date().toISOString();
       const p = Object.assign({}, body, { id: genId(), createdAt: now, updatedAt: now,
-        items: (body.items || []).map(l => Object.assign({}, l, { id: l.id || genId() })) });
-      if (!p.items.length) return sendJSON(res, 400, { ok: false, error: '采购单至少需要一个商品明细' });
+        items: body.items.map(l => Object.assign({}, l, { id: l.id || genId() })) });
       purchases.push(p);
       invFromPurchase(p).forEach(v => inventory.push(v));
       recalcTripShares(); saveAll();
@@ -510,14 +622,22 @@ const server = http.createServer(async (req, res) => {
     }
     let m = pathname.match(/^\/api\/purchases\/([^/]+)$/);
     if (m && req.method === 'PUT') {
+      const body = await readBody(req);
       const idx = purchases.findIndex(p => p.id === m[1]);
       if (idx < 0) return sendJSON(res, 404, { ok: false, error: '未找到采购单' });
-      const body = await readBody(req);
-      // 校验数量变化:不能少于已售件数
-      const newItems = (body.items || purchases[idx].items).map(l => Object.assign({}, l, { id: l.id || genId() }));
-      const soldCount = inventory.filter(v => v.purchaseId === m[1] && v.status === 'sold').length;
-      const newQty = newItems.reduce((s, l) => s + Math.max(1, Math.floor(num(l.quantity) || 1)), 0);
-      if (newQty < soldCount) return sendJSON(res, 400, { ok: false, error: `该单已有 ${soldCount} 件售出,数量不能低于已售件数` });
+      validatePurchaseBody(body);
+      // 按明细行校验已售件数:已售件所在行不能删除,行数量不能低于该行已售数
+      const newItems = body.items.map(l => Object.assign({}, l, { id: l.id || genId() }));
+      if (new Set(newItems.map(l => l.id)).size !== newItems.length) throw bad('明细行 ID 重复');
+      const soldByLine = {};
+      inventory.filter(v => v.purchaseId === m[1] && v.status === 'sold')
+        .forEach(v => { soldByLine[v.lineId] = (soldByLine[v.lineId] || 0) + 1; });
+      for (const [lineId, soldQty] of Object.entries(soldByLine)) {
+        const ln = newItems.find(x => x.id === lineId);
+        if (!ln) throw bad('存在已售商品的明细行不能被删除');
+        const qty = parseNum(ln.quantity, '明细行数量', { min: 1, int: true });
+        if (qty < soldQty) throw bad(`「${ln.name}」已有 ${soldQty} 件售出,该行数量不能低于 ${soldQty}`);
+      }
       purchases[idx] = Object.assign({}, purchases[idx], body, { id: m[1], updatedAt: new Date().toISOString(), items: newItems });
       // 调整库存件数量:按明细行逐行对齐
       syncInventoryLines(purchases[idx]);
@@ -539,11 +659,14 @@ const server = http.createServer(async (req, res) => {
     // ── 库存件(单件编辑/删除) ──
     m = pathname.match(/^\/api\/inventory\/([^/]+)$/);
     if (m && req.method === 'PUT') {
+      const body = await readBody(req);
+      checkRecord(body, '库存件');
+      if (body.unitCost !== undefined) parseNum(body.unitCost, '单件成本', { min: 0 });
       const v = inventory.find(x => x.id === m[1]);
       if (!v) return sendJSON(res, 404, { ok: false, error: '未找到库存件' });
-      const body = await readBody(req);
       const allowed = ['name', 'brand', 'category', 'image', 'note', 'gender', 'color', 'size', 'itemNo'];
       allowed.forEach(k => { if (body[k] !== undefined) v[k] = body[k]; });
+      // 仅当显式提交 unitCost 才覆盖基础成本；差旅分摊由 recalcTripShares 单独叠加
       if (body.unitCost !== undefined) v.baseCost = num(body.unitCost);
       // 同步采购明细的成本覆盖(基于基础成本,差旅分摊另行叠加)
       const p = purchases.find(x => x.id === v.purchaseId);
@@ -582,6 +705,7 @@ const server = http.createServer(async (req, res) => {
     // ── 销售订单 ──
     if (pathname === '/api/sales' && req.method === 'POST') {
       const body = await readBody(req);
+      validateSaleBody(body);
       const items = (body.items || []).filter(si => si.inventoryId);
       if (!items.length) return sendJSON(res, 400, { ok: false, error: '请选择至少一件库存商品' });
       // 校验库存可用且未被重复选择
@@ -602,9 +726,10 @@ const server = http.createServer(async (req, res) => {
     }
     m = pathname.match(/^\/api\/sales\/([^/]+)$/);
     if (m && req.method === 'PUT') {
+      const body = await readBody(req);
+      validateSaleBody(body);
       const idx = sales.findIndex(s => s.id === m[1]);
       if (idx < 0) return sendJSON(res, 404, { ok: false, error: '未找到销售订单' });
-      const body = await readBody(req);
       const old = sales[idx];
       const items = (body.items || old.items).filter(si => si.inventoryId);
       if (!items.length) return sendJSON(res, 400, { ok: false, error: '订单至少保留一件商品' });
@@ -644,7 +769,18 @@ const server = http.createServer(async (req, res) => {
     // ── 配置 ──
     if (pathname === '/api/config' && req.method === 'GET') return sendJSON(res, 200, { ok: true, config });
     if (pathname === '/api/config' && req.method === 'PUT') {
-      const body = await readBody(req); config = Object.assign({}, config, body); saveConfigLocal();
+      const body = await readBody(req);
+      if (body.currencies !== undefined) {
+        checkArr(body.currencies, '币种配置', 100).forEach(c => {
+          checkRecord(c, '币种');
+          if (!/^[A-Z]{3}$/.test(String(c.code || '').toUpperCase())) throw bad('币种代码必须是三位字母');
+          parseNum(c.rate, `币种 ${c.code} 汇率`, { min: 0.0000001 });
+        });
+      }
+      ['categories', 'platforms'].forEach(k => {
+        if (body[k] !== undefined && !checkArr(body[k], k, 200).every(x => typeof x === 'string')) throw bad(`${k} 必须是字符串数组`);
+      });
+      config = Object.assign({}, config, body); saveConfigLocal();
       return sendJSON(res, 200, { ok: true, config });
     }
     function saveConfigLocal() { writeJSON(CONFIG_FILE, config); }
@@ -658,6 +794,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname === '/api/import' && req.method === 'POST') {
       const body = await readBody(req);
+      validateImportBody(body);
+      const backupFile = snapshotBeforeImport();
+      console.log('[导入] 已自动快照当前数据:', backupFile);
       const mode = body.mode === 'replace' ? 'replace' : 'merge';
       let inP = body.purchases || [], inI = body.inventory || [], inS = body.sales || [], inT = body.trips || [];
       // 兼容旧版本备份(items)
@@ -703,6 +842,12 @@ const server = http.createServer(async (req, res) => {
           p.id = pMap[p.id];
           if (p.tripId) p.tripId = tMap[p.tripId] || p.tripId;
           (p.items || []).forEach(l => { l.id = lineMap[l.id] || genId(); });
+          // 单件成本覆盖的键是库存件 id，需随 vMap 一起重映射
+          if (p.overrides) {
+            const remapped = {};
+            Object.keys(p.overrides).forEach(k => { remapped[vMap[k] || k] = p.overrides[k]; });
+            p.overrides = remapped;
+          }
         });
         inI.forEach(v => {
           v.id = vMap[v.id] || genId();
@@ -733,8 +878,11 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(full).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     fs.createReadStream(full).pipe(res);
   } catch (err) {
-    console.error('[请求出错]', err.message, err.stack);
-    if (!res.headersSent) sendJSON(res, 500, { ok: false, error: err.message || '服务器内部错误' });
+    const clientErr = err instanceof HttpError || err instanceof URIError || err.code === 'ERR_INVALID_URL';
+    if (!clientErr) console.error('[请求出错]', err.message, err.stack);
+    const status = err instanceof HttpError ? err.status : clientErr ? 400 : 500;
+    const msg = clientErr ? (err.message || '请求参数无效') : '服务器内部错误';
+    if (!res.headersSent) sendJSON(res, status, { ok: false, error: msg });
   }
 });
 

@@ -1,6 +1,9 @@
 # 生产业务数据(采购/库存/销售/出差/汇率缓存),含敏感交易明细,不纳入代码仓库
 data/*.json
 !data/config.example.json
+data/backups/
+data/*.tmp
+data/*.bak
 
 # macOS 元数据
 .DS_Store
