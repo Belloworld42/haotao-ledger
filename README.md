@@ -1,4 +1,4 @@
-# 海淘利润账本 (haotao-ledger)
+# 海淘进销存管理 (haotao-ledger)
 
 零依赖 Node.js HTTP 服务 + 原生单页前端,部署在家庭路由器 RT-AX88U(梅林 / Entware)上,
 用于管理海外采购、逐件库存、销售、出差成本分摊与多币种利润核算。
